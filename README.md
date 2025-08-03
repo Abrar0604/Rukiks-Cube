@@ -90,4 +90,4 @@ The solver is highly efficient for a 3x3x3 Rubik's Cube because:
 *   The layer-by-layer approach systematically reduces the problem, making each sub-problem tractable.
 *   The use of pre-computed "composite" actions significantly prunes the search space for pathfinding, making it very quick to find solutions for each step.
 
-While this solver does not aim to find the *shortest possible* solution (a "God's Algorithm" solution), it reliably finds a solution in a very short, constant amount of time, making it practical and efficient for its purpose.
+While this solver does not aim to find the *shortest possible* solution (a "God's Algorithm" solution), it reliably finds a solution in a very short, constant amount of time, making it practical and efficient for its purpose.# Rukiks-Cube
