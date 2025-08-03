@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rubik's Cube Solver</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f0f0f0;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 1rem;
+            box-sizing: border-box;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2rem;
+            justify-content: center;
+        }
+        .cube-display {
+            background-color: #fff;
+            padding: 1rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .controls-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            max-width: 450px;
+        }
+        .control-group {
+            background-color: #fff;
+            padding: 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .control-group h3 {
+            margin-top: 0;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        .button-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 0.5rem;
+        }
+        .button-grid + .button-grid {
+            margin-top: 0.5rem;
+        }
+        .special-actions {
+            grid-template-columns: repeat(3, 1fr);
+        }
+        button {
+            background-color: #007aff;
+            color: white;
+            border: none;
+            padding: 0.75rem;
+            border-radius: 6px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #005ecb;
+        }
+        textarea, input, select {
+            width: 100%;
+            padding: 0.75rem;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            background-color: #f8f8f8;
+            font-size: 1rem;
+            box-sizing: border-box;
+            margin-top: 0.5rem;
+        }
+        label {
+            font-weight: 500;
+        }
+        #erroroutput {
+            color: #d92c2c;
+            margin-top: 0.5rem;
+            font-weight: bold;
+            min-height: 1.2em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="control-group instructions">
+                <h3>How to Use</h3>
+                <ul>
+                    <li>Use the <b>Rotation Controls</b> to turn the cube faces.</li>
+                    <li>Use <b>Scramble</b> to mix the cube and <b>Solve</b> to find a solution.</li>
+                    <li>The output text area shows results and can be used to <b>Import</b> a cube state or <b>Apply</b> a sequence of moves.</li>
+                    <li>Click <b>Apply</b> to apply the sequence in the text area</li>
+                    <li>Keyboard shortcuts (F, B, R, L, U, D) are also available for rotations.</li>
+                </ul>
+            </div>
+        <div class="cube-display" id="cubeDisplay">
+            <!-- The canvas is now part of the HTML structure -->
+            <canvas id="cubeCanvas" width="650" height="500"></canvas>
+        </div>
+        
+        <div class="controls-panel">
+            <div class="control-group">
+                <h3>Rotation Controls</h3>
+                <div class="button-grid" id="rotbtncontainer"></div>
+                <div class="button-grid" id="invrotbtncontainer"></div>
+                <div class="button-grid" id="doublerotbtncontainer"></div>
+            </div>
+
+            <div class="control-group">
+                <h3>Special Actions</h3>
+                <div class="button-grid special-actions" id="specialbtncontainer"></div>
+            </div>
+
+            <div class="control-group">
+                <h3>Output</h3>
+                <div style="display: none;">
+                    <label for="seedvalue">RNG seed value</label>
+                    <input value="0" type="number" id="seedvalue">
+                </div>
+                <div style="margin-top: 1rem; display: none;">
+                    <label for="perspectiveSelect">Select perspective</label>
+                    <select id="perspectiveSelect">
+                        <option value="F">F</option>
+                        <option value="B">B</option>
+                        <option value="R">R</option>
+                        <option value="L">L</option>
+                        <option value="U">U</option>
+                        <option value="D">D</option>
+                        <option value="I">I</option>
+                    </select>
+                </div>
+                <div style="margin-top: 1rem;">
+                    <label for="outputinput">Output / Input Moves</label>
+                    <textarea rows="8" id="outputinput"></textarea>
+                </div>
+                <div id="erroroutput"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/quaternion@1.2.1/quaternion.js"></script>
+    
+    <script>
+        // All necessary code is now included directly in this file.
+        // No external package.js is needed.
+
+        // --- START: Library Code (Vector, RNG, utils) ---
+        const TAU = Math.PI * 2;
+        class Vector {
+            constructor(...vals) { this.vals = vals; }
+            map(callback) { for (var i = 0; i < this.vals.length; i++) { callback(this.vals, i); } return this; }
+            mul(v) { return this.map((arr, i) => arr[i] *= v.vals[i]); }
+            add(v) { return this.map((arr, i) => arr[i] += v.vals[i]); }
+            sub(v) { return this.map((arr, i) => arr[i] -= v.vals[i]); }
+            scale(s) { return this.map((arr, i) => arr[i] *= s); }
+            length() { var sum = 0; this.map((arr, i) => sum += arr[i] * arr[i]); return Math.pow(sum, 0.5); }
+            setMagnitude(size) { return this.normalize().scale(size); }
+            normalize() { const len = this.length(); if (len === 0) return this; return this.scale(1 / len); }
+            to(v) { return v.c().sub(this); }
+            c() { return Vector.fromArray(this.vals.slice()); }
+            overwrite(v) { return this.map((arr, i) => arr[i] = v.vals[i]); }
+            dot(v) { var sum = 0; this.map((arr, i) => sum += arr[i] * v.vals[i]); return sum; }
+            equals(v) { for (var i = 0; i < this.vals.length; i++) { if (this.vals[i] != v.vals[i]) { return false; } } return true; }
+            round() { return this.map((arr, i) => arr[i] = Math.round(arr[i] * 10000) / 10000); }
+            get x() { return this.vals[0]; }
+            get y() { return this.vals[1]; }
+            get z() { return this.vals[2]; }
+            static fromArray(vals) { var x = new Vector(); x.vals = vals; return x; }
+        }
+        class RNG {
+            constructor(seed) { this.seed = seed; this.mod = 4294967296; this.multiplier = 1664525; this.increment = 1013904223; }
+            next() { this.seed = (this.multiplier * this.seed + this.increment) % this.mod; return this.seed; }
+            norm() { return this.next() / this.mod; }
+            range(min, max) { return this.norm() * (max - min) + min; }
+        }
+        function findbestIndex(list, evaluator) {
+            if (list.length < 1) { return -1; }
+            var bestIndex = 0; var bestscore = evaluator(list[0]);
+            for (var i = 1; i < list.length; i++) { var score = evaluator(list[i]); if (score > bestscore) { bestscore = score; bestIndex = i; } }
+            return bestIndex;
+        }
+        var lastUpdate = Date.now();
+        function loop(callback) {
+            var now = Date.now();
+            callback((now - lastUpdate) / 1000);
+            lastUpdate = now;
+            requestAnimationFrame(() => { loop(callback); });
+        }
+        // --- END: Library Code ---
+
+
+        // --- START: cube.ts Code ---
+        var colormap = [ [new Vector(0, 1, 0), 'white'], [new Vector(0, 0, -1), 'green'], [new Vector(1, 0, 0), 'red'], [new Vector(-1, 0, 0), 'orange'], [new Vector(0, -1, 0), 'yellow'], [new Vector(0, 0, 1), 'blue'], ];
+        var color2normalmap = { 'W': new Vector(0, 1, 0), 'G': new Vector(0, 0, -1), 'R': new Vector(1, 0, 0), 'O': new Vector(-1, 0, 0), 'Y': new Vector(0, -1, 0), 'B': new Vector(0, 0, 1), };
+        var abbrevcolor2colormap = { 'W': 'white', 'G': 'green', 'R': 'red', 'O': 'orange', 'Y': 'yellow', 'B': 'blue', };
+        var actionrotate2frontmap = { 'F': new Vector(1, 0, 0).scale(1), 'R': new Vector(0, -1, 0).scale(0.25), 'U': new Vector(1, 0, 0).scale(0.25), 'L': new Vector(0, 1, 0).scale(0.25), 'D': new Vector(-1, 0, 0).scale(0.25), 'B': new Vector(0, 1, 0).scale(0.5), 'I': new Vector(0, 0, -1).scale(0.5), '0': new Vector(0, 1, 0).scale(1), };
+        var rotmap = { 'F': new Vector(0, 0, -1).scale(0.25), 'R': new Vector(1, 0, 0).scale(0.25), 'U': new Vector(0, 1, 0).scale(0.25), 'L': new Vector(-1, 0, 0).scale(0.25), 'D': new Vector(0, -1, 0).scale(0.25), 'B': new Vector(0, 0, 1).scale(0.25), 'F2': new Vector(0, 0, -1).scale(0.5), 'R2': new Vector(1, 0, 0).scale(0.5), 'U2': new Vector(0, 1, 0).scale(0.5), 'L2': new Vector(-1, 0, 0).scale(0.5), 'D2': new Vector(0, -1, 0).scale(0.5), 'B2': new Vector(0, 0, 1).scale(0.5), 'Fi': new Vector(0, 0, -1).scale(0.75), 'Ri': new Vector(1, 0, 0).scale(0.75), 'Ui': new Vector(0, 1, 0).scale(0.75), 'Li': new Vector(-1, 0, 0).scale(0.75), 'Di': new Vector(0, -1, 0).scale(0.75), 'Bi': new Vector(0, 0, 1).scale(0.75), };
+        class CubeLetFace {
+            constructor(obj) { var _a; this.startnormal = (_a = obj === null || obj === void 0 ? void 0 : obj.normal) === null || _a === void 0 ? void 0 : _a.c(); Object.assign(this, obj); }
+            getStartPosition2D(cube) { return cube.convert3dto2d(this.parent.startpos, this.startnormal); }
+            getCurrentPosition2D(cube) { return cube.convert3dto2d(this.parent.pos, this.normal); }
+        }
+        class CubeLet {
+            constructor(obj) { this.faces = []; Object.assign(this, obj); }
+        }
+        class Cube {
+            constructor() {
+                this.cubelets = []; this.cubeletFaces = []; this.history = []; this.RNG = new RNG(0);
+                this.directionsposmap = [ [new Vector(0, 0, -1), new Vector(4, 4), Quaternion.fromAxisAngle([0, 1, 0], TAU * 0)], [new Vector(0, 0, 1), new Vector(10, 4), Quaternion.fromAxisAngle([0, 1, 0], TAU * 0.5)], [new Vector(0, 1, 0), new Vector(4, 1), Quaternion.fromAxisAngle([1, 0, 0], TAU * -0.25)], [new Vector(0, -1, 0), new Vector(4, 7), Quaternion.fromAxisAngle([1, 0, 0], TAU * 0.25)], [new Vector(1, 0, 0), new Vector(7, 4), Quaternion.fromAxisAngle([0, 1, 0], TAU * 0.25)], [new Vector(-1, 0, 0), new Vector(1, 4), Quaternion.fromAxisAngle([0, 1, 0], TAU * -0.25)], ];
+                this.reset();
+            }
+            reset() { this.history = []; this.RNG.seed = 0; this.import(`W,W,W,\nW,W,W,\nW,W,W,\nO,O,O,G,G,G,R,R,R,B,B,B,\nO,O,O,G,G,G,R,R,R,B,B,B,\nO,O,O,G,G,G,R,R,R,B,B,B,\nY,Y,Y,\nY,Y,Y,\nY,Y,Y`); }
+            copy() { return new Cube().import(this.export()); }
+            vector2action(vector) { var entries = Object.entries(rotmap); var i = findbestIndex(entries, ([key, value]) => { return -vector.to(value).length(); }); return entries[i][0]; }
+            action2vector(action) { return rotmap[action].c(); }
+            changePerspective(compositeActions, perspectives) {
+                var res = [];
+                for (var perspective of perspectives.split(/\s+/)) {
+                    for (var compositeAction of compositeActions) {
+                        var rotatedCompositeAction = '';
+                        for (var action of compositeAction.split(/\s+/)) {
+                            var vector = this.action2vector(action);
+                            axisRotate(vector, actionrotate2frontmap[perspective], actionrotate2frontmap[perspective].length());
+                            rotatedCompositeAction += `${this.vector2action(vector)} `;
+                        }
+                        rotatedCompositeAction = rotatedCompositeAction.trim();
+                        res.push(rotatedCompositeAction);
+                    }
+                }
+                return res;
+            }
+            generateGraph(actions) {
+                this.graph2d = []; this.graph3d = []; var tempcube = new Cube(); this.tempcube = tempcube;
+                for (var cubelet of tempcube.cubelets) { this.graph3d.push(new Knot({ pos: cubelet.startpos.c(), })); }
+                for (var action of actions) {
+                    tempcube.reset(); tempcube.apply(action);
+                    for (var cubelet of tempcube.cubelets) {
+                        if (cubelet.pos.equals(cubelet.startpos) == false) {
+                            var orginalknot = this.graph3d.find(k => k.pos.equals(cubelet.startpos));
+                            var newknot = this.graph3d.find(k => k.pos.equals(cubelet.pos));
+                            orginalknot.edges.push(new Edge({ target: newknot, data: action, cost: action.split(/\s+/).length, }));
+                        }
+                    }
+                }
+                for (var face of tempcube.cubeletFaces) { var pos2d = face.getCurrentPosition2D(this); this.graph2d.push(new Knot({ pos: pos2d, })); }
+                for (var action of actions) {
+                    tempcube.reset(); tempcube.apply(action);
+                    for (var face of tempcube.cubeletFaces) {
+                        if (face.getCurrentPosition2D(this).equals(face.getStartPosition2D(this)) == false) {
+                            var originalknot = this.graph2d.find(k => k.pos.equals(face.getStartPosition2D(this)));
+                            var newknot = this.graph2d.find(k => k.pos.equals(face.getCurrentPosition2D(this)));
+                            originalknot.edges.push(new Edge({ target: newknot, data: action, cost: action.split(/\s+/).length, }));
+                        }
+                    }
+                }
+            }
+            pathfind2d(dest) { var misplacedface = this.cubeletFaces.find(f => f.getStartPosition2D(this).equals(dest)); var start = this.graph2d.find(k => k.pos.equals(misplacedface.getCurrentPosition2D(this))); var goal = this.graph2d.find(k => k.pos.equals(misplacedface.getStartPosition2D(this))); return pathfind(start, goal, this.graph2d).map(e => e.data).join(' '); }
+            pathfind3d(position) { var misplacedpiece = this.cubelets.find(c => c.startpos.equals(position)); var start = this.graph3d.find(k => k.pos.equals(misplacedpiece.pos)); var dest = this.graph3d.find(k => k.pos.equals(misplacedpiece.startpos)); return pathfind(start, dest, this.graph3d).map(e => e.data).join(' '); }
+            apply(rotations, savehistory = true, perspective = 'F') {
+                if (rotations) {
+                    rotations = this.changePerspective([rotations], perspective)[0];
+                    if (savehistory) { this.history = this.history.concat(rotations.split(/\s+/)); }
+                    var rots = this.string2rots(rotations);
+                    for (var rot of rots) { if(rot) this.rot(rot.c().normalize(), rot.length()); }
+                }
+                return rotations;
+            }
+            undo() { if (this.history.length) { var lastmove = this.history.pop(); var reverseaction = this.getReverseAction(lastmove); this.apply(reverseaction, false); return lastmove; } }
+            string2rots(input) { return input.split(/\s+/).filter(Boolean).map(op => rotmap[op]); }
+            rot(faceNormal, turns) {
+                var cubelets = this.cubelets.filter(c => c.pos.c().normalize().dot(faceNormal) > 0.1);
+                for (var cubelet of cubelets) {
+                    axisRotate(cubelet.pos, faceNormal, turns);
+                    for (var cubeletface of cubelet.faces) { axisRotate(cubeletface.normal, faceNormal, turns); }
+                }
+            }
+            convert3dto2d(pos3d, normal) { var [valnormal, offset, quat] = this.directionsposmap.find(vals => vals[0].equals(normal)); var frontrotated = Vector.fromArray(quat.rotateVector(pos3d.c().vals)).round(); return new Vector(frontrotated.x + offset.x, frontrotated.y * -1 + offset.y); }
+            getReverseAction(action) { if(!action) return ''; var v = this.action2vector(action); v.setMagnitude((v.length() * 3) % 1 || 0.75); return this.vector2action(v); }
+            gensolve() {
+                var errors = this.detectErrors(); if (errors.length > 0) { throw errors; }
+                var result = ''; var tempcube = this.copy(); this.tempcube = tempcube;
+                var composites = ['R Di Ri', 'R D Ri', 'L Di Li', 'L D Li']; composites = composites.concat(tempcube.changePerspective(composites, 'R L B'));
+                tempcube.generateGraph(['F', 'B', 'R', 'L', 'U', 'D', 'Fi', 'Bi', 'Ri', 'Li', 'Ui', 'Di'].concat(composites));
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(4, 0))) + '\n';
+                tempcube.generateGraph(['F', 'R', 'L', 'D', 'Fi', 'Ri', 'Li', 'Di'].concat(composites));
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(5, 1))) + '\n';
+                tempcube.generateGraph(['F', 'L', 'D', 'Fi', 'Li', 'Di'].concat(composites));
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(4, 2))) + '\n';
+                tempcube.generateGraph(['L', 'D', 'Li', 'Di'].concat(composites));
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(3, 1))) + '\n '; result += '\n';
+                composites = ['Ri Di R D', 'F D Fi Di', 'Ri D2 R D Ri Di R']; composites = composites.concat(tempcube.changePerspective(composites, 'R L B'));
+                tempcube.generateGraph(['D', 'Di'].concat(composites));
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(3, 0))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(5, 0))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(5, 2))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(3, 2))) + '\n'; result += '\n';
+                composites = tempcube.changePerspective(['Ui Li U L U F Ui Fi', 'U R Ui Ri Ui Fi U F'], 'I'); composites = composites.concat(tempcube.changePerspective(composites, 'R L B'));
+                tempcube.generateGraph(['D', 'Di'].concat(composites));
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(3, 4))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(5, 4))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(0, 4))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(8, 4))) + '\n'; result += '\n';
+                composites = tempcube.changePerspective(['F R U Ri Ui Fi'], 'I');
+                for (var i = 0; i < 10; i++) {
+                    var output = [];
+                    if (tempcube.detect('X Y X - Y Y Y - X Y X', new Vector(4, 7), [1], output)) { break; }
+                    else if (tempcube.detect('X X X - Y Y Y - X X X', new Vector(4, 7), [1, 0.25], output)) { var rots = ['0', 'R']; var rotcomposites = tempcube.changePerspective(composites, rots[output[0]]).join(' '); result += tempcube.apply(rotcomposites) + '\n'; }
+                    else if (tempcube.detect('X Y X - Y Y X - X X X', new Vector(4, 7), [1, 0.25, 0.5, 0.75], output)) { var rots = ['B', 'R', '0', 'L']; var rotcomposites = tempcube.changePerspective(composites, rots[output[0]]).join(' '); result += tempcube.apply(rotcomposites) + '\n'; }
+                    else { result += tempcube.apply(composites[0]) + '\n'; }
+                }
+                composites = ['R U Ri U R U2 Ri U']; composites = composites.concat(tempcube.changePerspective(tempcube.changePerspective(composites, 'I'), 'R L B'));
+                tempcube.generateGraph(composites);
+                result += tempcube.apply(tempcube.pathfind2d(new Vector(4, 6))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(5, 7))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(4, 8))) + '\n'; result += tempcube.apply(tempcube.pathfind2d(new Vector(3, 7))) + '\n';
+                composites = ['U R Ui Li U Ri Ui L']; composites = tempcube.changePerspective(tempcube.changePerspective(composites, 'I'), 'F R L B');
+                tempcube.generateGraph(composites);
+                result += tempcube.apply(tempcube.pathfind3d(new Vector(-1, -1, -1))) + '\n';
+                composites = tempcube.changePerspective(['U R Ui Li U Ri Ui L'], 'I');
+                tempcube.generateGraph(composites);
+                result += tempcube.apply(tempcube.pathfind3d(new Vector(1, -1, -1))) + '\n';
+                composites = tempcube.changePerspective(['Ri Di R D Ri Di R D'], 'I');
+                for (var i = 0; i < 4; i++) {
+                    for (var j = 0; tempcube.detect('Y X X - X X X - X X X', new Vector(4, 7), [1], []) == false && j < 2; j++) { result += tempcube.apply(composites[0]) + '\n'; }
+                    result += tempcube.apply('D') + '\n';
+                }
+                tempcube.generateGraph(['D']); result += tempcube.apply(tempcube.pathfind2d(new Vector(4, 5))) + '\n';
+                return result.replace(/ +/g, ' ').trim();
+            }
+            detect(pattern, center, rotations, output) {
+                var rows = pattern.split('-'); var grid = rows.map(r => r.trim().split(/\s+/));
+                var samplepoints = [new Vector(-1, -1), new Vector(0, -1), new Vector(1, -1), new Vector(-1, 0), new Vector(0, 0), new Vector(1, 0), new Vector(-1, 1), new Vector(0, 1), new Vector(1, 1)];
+                for (var i = 0; i < rotations.length; i++) {
+                    var rotation = rotations[i]; var match = true;
+                    for (var samplepoint of samplepoints) {
+                        var rotatedpoint = axisRotate(samplepoint.c(), new Vector(0, 0, 1), rotation).add(new Vector(1, 1));
+                        var patterncolor = grid[rotatedpoint.y][rotatedpoint.x];
+                        var face = this.getFace(samplepoint.c().add(center));
+                        if (face && patterncolor != 'X' && face.color[0].toUpperCase() != patterncolor) { match = false; break; }
+                        else if (!face && patterncolor !== 'X') { match = false; break; }
+                    }
+                    if (match) { output.push(i); }
+                }
+                return output.length > 0;
+            }
+            getFace(position) { return this.cubeletFaces.find(f => f.getCurrentPosition2D(this).equals(position)); }
+            scramble() { const rngSeedElement = document.querySelector('#seedvalue'); if(rngSeedElement) this.RNG.seed = rngSeedElement.valueAsNumber; var options = ['F', 'R', 'U', 'L', 'D', 'B']; var actions = ''; for (var i = 0; i < 20; i++) { actions += `${options[Math.floor(this.RNG.range(0, options.length))]} `; } actions = actions.trim(); return actions; }
+            export() { var gf = (x, y) => { const face = this.getFace(new Vector(x, y)); return face ? face.color[0].toUpperCase() : ' '; }; return `      ${gf(3, 0)},${gf(4, 0)},${gf(5, 0)},\n      ${gf(3, 1)},${gf(4, 1)},${gf(5, 1)},\n      ${gf(3, 2)},${gf(4, 2)},${gf(5, 2)},\n${gf(0, 3)},${gf(1, 3)},${gf(2, 3)},${gf(3, 3)},${gf(4, 3)},${gf(5, 3)},${gf(6, 3)},${gf(7, 3)},${gf(8, 3)},${gf(9, 3)},${gf(10, 3)},${gf(11, 3)},\n${gf(0, 4)},${gf(1, 4)},${gf(2, 4)},${gf(3, 4)},${gf(4, 4)},${gf(5, 4)},${gf(6, 4)},${gf(7, 4)},${gf(8, 4)},${gf(9, 4)},${gf(10, 4)},${gf(11, 4)},\n${gf(0, 5)},${gf(1, 5)},${gf(2, 5)},${gf(3, 5)},${gf(4, 5)},${gf(5, 5)},${gf(6, 5)},${gf(7, 5)},${gf(8, 5)},${gf(9, 5)},${gf(10, 5)},${gf(11, 5)},\n      ${gf(3, 6)},${gf(4, 6)},${gf(5, 6)},\n      ${gf(3, 7)},${gf(4, 7)},${gf(5, 7)},\n      ${gf(3, 8)},${gf(4, 8)},${gf(5, 8)}`; }
+            import(data) {
+                var colorsgrid_raw = data.trim().split('\n').map(row => row.split(',').filter((cell) => cell != false).map(cell => cell.trim()));
+                var colorsgrid = JSON.parse(JSON.stringify(colorsgrid_raw));
+                for (var i of [0, 1, 2, 6, 7, 8]) { if(colorsgrid[i]) colorsgrid[i].splice(0, 0, null, null, null); }
+                this.cubelets = []; this.cubeletFaces = [];
+                for (var x = -1; x < 2; x++) {
+                    for (var y = -1; y < 2; y++) {
+                        for (var z = -1; z < 2; z++) {
+                            var normals = [];
+                            if (x != 0) { normals.push(new Vector(x, 0, 0)); }
+                            if (y != 0) { normals.push(new Vector(0, y, 0)); }
+                            if (z != 0) { normals.push(new Vector(0, 0, z)); }
+                            var cubelet = new CubeLet({ pos: new Vector(x, y, z), startpos: new Vector(0, 0, 0), type: { 0: 'core', 1: 'center', 2: 'edge', 3: 'corner', }[normals.length], });
+                            this.cubelets.push(cubelet);
+                            for (var normal of normals) {
+                                var vec2d = this.convert3dto2d(new Vector(x, y, z), normal);
+                                if (!colorsgrid[vec2d.y] || !colorsgrid[vec2d.y][vec2d.x]) continue;
+                                var colorabrrev = colorsgrid[vec2d.y][vec2d.x];
+                                if (!color2normalmap[colorabrrev]) continue;
+                                var startnormal = color2normalmap[colorabrrev];
+                                for (var i = 0; i < 3; i++) { if (startnormal.vals[i] != 0) { cubelet.startpos.vals[i] = startnormal.vals[i]; } }
+                                var newface = new CubeLetFace({ color: abbrevcolor2colormap[colorabrrev], parent: cubelet, normal: normal, startnormal: startnormal, });
+                                cubelet.faces.push(newface); this.cubeletFaces.push(newface);
+                            }
+                        }
+                    }
+                }
+                return this;
+            }
+            detectErrors() {
+                var combis = {}; var errors = [];
+                for (var cubelet of this.cubelets) {
+                    var sp = vec2string(cubelet.startpos);
+                    if (sp in combis) { var colorsofcubelet = cubelet.faces.map(f => f.color).join(','); errors.push(`duplicate piece (${colorsofcubelet})`); }
+                    combis[sp] = cubelet.pos;
+                }
+                return errors;
+            }
+        }
+        function axisRotate(v, axis, turns) {
+            var added = false; if (v.vals.length == 2) { v.vals.push(0); added = true; }
+            var quat = Quaternion.fromAxisAngle(axis.vals, turns * TAU);
+            v.vals = quat.rotateVector(v.vals);
+            if (added) { v.vals.splice(v.vals.length - 1, 1); }
+            v.round(); return v;
+        }
+        function vec2string(v) { return v.vals.join(','); }
+        // --- END: cube.ts Code ---
+
+
+        // --- START: pathfind.ts Code ---
+        class Knot { constructor(obj) { this.edges = []; Object.assign(this, obj); } }
+        class Edge { constructor(obj) { Object.assign(this, obj); } }
+        function pathfind(start, dest, graph) {
+            for (var knot of graph) { knot.cost = Number.MAX_VALUE; knot.predecessor = null; }
+            start.cost = 0; var explored = []; var frontier = [start];
+            while (frontier.length > 0) {
+                var smallest = 0;
+                for (var i = 1; i < frontier.length; i++) { if (frontier[i].cost < frontier[smallest].cost) { smallest = i; } }
+                var current = frontier.splice(smallest, 1)[0];
+                if (current == dest) { break; }
+                for (var edge of current.edges) {
+                    if (current.cost + edge.cost < edge.target.cost) {
+                        edge.target.predecessor = current;
+                        edge.target.usedEdge = edge;
+                        edge.target.cost = current.cost + edge.cost;
+                        if(!frontier.includes(edge.target)) frontier.push(edge.target);
+                    }
+                }
+                explored.push(current);
+            }
+            return traceback(start, dest);
+        }
+        function traceback(start, destination) {
+            var res = []; var current = destination;
+            while (current != start && current != null) { res.push(current.usedEdge); current = current.predecessor; }
+            return res.reverse();
+        }
+        // --- END: pathfind.ts Code ---
+
+
+        // --- START: main.ts Code (Corrected & Final) ---
+        const canvas = document.getElementById('cubeCanvas');
+        if (!canvas) {
+            throw new Error("Fatal Error: Canvas element with id 'cubeCanvas' not found in HTML!");
+        }
+        const ctxt = canvas.getContext('2d');
+        if (!ctxt) {
+            throw new Error("Fatal Error: Could not get 2D rendering context from canvas.");
+        }
+        const screensize = new Vector(canvas.width, canvas.height);
+        
+        var gridsize = 50;
+        var cube = new Cube();
+
+        var rotbtncontainer = document.querySelector('#rotbtncontainer');
+        var invrotbtncontainer = document.querySelector('#invrotbtncontainer');
+        var doublerotbtncontainer = document.querySelector('#doublerotbtncontainer');
+        var specialbuttoncontainer = document.querySelector('#specialbtncontainer');
+        var rngseedelement = document.querySelector('#seedvalue');
+        var erroroutput = document.querySelector('#erroroutput');
+        var perspectiveSelect = document.querySelector('#perspectiveSelect');
+        var outputinput = document.querySelector('#outputinput');
+
+        cube.RNG.seed = rngseedelement.valueAsNumber;
+        rngseedelement.addEventListener('change', e => {
+            cube.RNG.seed = rngseedelement.valueAsNumber;
+        });
+
+        for (let action of 'F B R L U D'.split(' ')) {
+            rotbtncontainer.insertAdjacentHTML('beforeend', `<button>${action}</button>`);
+            rotbtncontainer.lastElementChild.addEventListener('click', () => {
+                cube.apply(action, true, perspectiveSelect.value);
+            });
+        }
+        for (let action of 'Fi Bi Ri Li Ui Di'.split(' ')) {
+            invrotbtncontainer.insertAdjacentHTML('beforeend', `<button>${action}</button>`);
+            invrotbtncontainer.lastElementChild.addEventListener('click', () => {
+                cube.apply(action, true, perspectiveSelect.value);
+            });
+        }
+        for (let action of 'F2 B2 R2 L2 U2 D2'.split(' ')) {
+            doublerotbtncontainer.insertAdjacentHTML('beforeend', `<button>${action}</button>`);
+            doublerotbtncontainer.lastElementChild.addEventListener('click', () => {
+                cube.apply(action, true, perspectiveSelect.value);
+            });
+        }
+
+        function createButton(name, callback) {
+            specialbuttoncontainer.insertAdjacentHTML('beforeend', `<button>${name}</button>`);
+            specialbuttoncontainer.lastElementChild.addEventListener('click', callback);
+        }
+
+        createButton('Reset', e => cube.reset());
+        createButton('Scramble', e => outputinput.value = cube.scramble());
+        createButton('Solve', e => {
+            try {
+                outputinput.value = cube.gensolve();
+                erroroutput.innerText = '';
+            } catch (errors) {
+                erroroutput.innerText = Array.isArray(errors) ? errors.join('\n') : String(errors);
+            }
+        });
+        createButton('Apply', (e) => {
+            cube.apply(outputinput.value, true, perspectiveSelect.value);
+            if (!e.ctrlKey) { outputinput.value = ''; }
+        });
+        createButton('Undo', e => {
+            var out = cube.undo();
+            if (out) { outputinput.value = out + ' ' + outputinput.value; }
+        });
+        createButton('Import', e => { cube.import(outputinput.value) });
+        createButton('Export', e => { outputinput.value = cube.export(); });
+        
+        document.addEventListener('keydown', e => {
+            var keymap = { 'KeyU': 'U', 'KeyF': 'F', 'KeyD': 'D', 'KeyL': 'L', 'KeyB': 'B', 'KeyR': 'R', };
+            if (keymap[e.code] && document.activeElement !== outputinput) {
+                cube.apply(keymap[e.code], true, perspectiveSelect.value);
+            }
+        });
+
+        function drawCube(cube, ctxt) {
+            for (var face of cube.cubeletFaces) {
+                var pos2d = cube.convert3dto2d(face.parent.pos, face.normal);
+                var abs = pos2d.c().scale(gridsize);
+                ctxt.fillStyle = face.color;
+                ctxt.fillRect(abs.x, abs.y, gridsize, gridsize);
+                ctxt.strokeStyle = '#333';
+                ctxt.lineWidth = 2;
+                ctxt.strokeRect(abs.x, abs.y, gridsize, gridsize);
+            }
+        }
+
+        loop((dt) => {
+            ctxt.fillStyle = '#FFFFFF';
+            ctxt.fillRect(0, 0, screensize.x, screensize.y);
+            drawCube(cube, ctxt);
+        });
+        // --- END: main.ts Code ---
+    </script>
+</body>
+</html>
